@@ -69,6 +69,14 @@ export interface StoreSettings {
   low_stock_threshold: number;
   terms_and_conditions: string;
   footer_note: string;
+  // God-level upgrade settings (optional backwards-compatible)
+  points_per_rupee?: number;
+  point_value_inr?: number;
+  min_redemption_points?: number;
+  loyalty_expiry_days?: number;
+  max_cashier_discount_pct?: number;
+  promo_banners?: PromoBanner[];
+  idle_welcome_note?: string;
   updated_at: string;
 }
 
@@ -110,6 +118,9 @@ export interface Product {
   hsn_code?: string;
   stock_quantity: number;
   min_stock_threshold: number;
+  lead_time_days?: number;
+  safety_stock?: number;
+  reorder_quantity?: number;
   unit: string;
   status: 'active' | 'inactive' | 'discontinued';
   image_url?: string;
@@ -147,6 +158,12 @@ export interface Customer {
   total_purchases: number;
   total_spent: number;
   last_purchase_at?: string;
+  loyalty_points?: number;
+  loyalty_tier?: LoyaltyTier;
+  date_of_birth?: string;
+  whatsapp_consent?: boolean;
+  birthday_consent?: boolean;
+  visit_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -193,6 +210,8 @@ export interface Invoice {
   payment_status: PaymentStatus;
   payment_method: PaymentMethod;
   notes?: string;
+  loyalty_points_earned?: number;
+  loyalty_points_redeemed?: number;
   print_count: number;
   is_cancelled: boolean;
   cancelled_at?: string;
@@ -466,4 +485,216 @@ export interface PublicInvoiceDownloadView {
   shop: SanitizedShopInfo;
   expires_at: string;
 }
+
+// =====================================================================
+// GOD-LEVEL UPGRADE TYPES (AI, Loyalty, Promotions, Devices, Multi-Store, Fraud)
+// =====================================================================
+
+export type LoyaltyTier = 'bronze' | 'silver' | 'gold' | 'platinum';
+
+export interface PromoBanner {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge?: string;
+  active: boolean;
+}
+
+export interface LoyaltyTransaction {
+  id: string;
+  store_id: string;
+  customer_id: string;
+  customer_name?: string;
+  invoice_id?: string;
+  invoice_number?: string;
+  tx_type: 'earn' | 'redeem' | 'reversal' | 'bonus' | 'expired';
+  points: number;
+  balance_after: number;
+  idempotency_key?: string;
+  description?: string;
+  expires_at?: string;
+  created_at: string;
+}
+
+export type PromotionType = 'percentage' | 'fixed_amount' | 'bogo' | 'min_purchase' | 'loyalty_tier';
+export type PromotionScope = 'cart' | 'product' | 'category' | 'customer_tier';
+
+export interface Promotion {
+  id: string;
+  store_id?: string;
+  name: string;
+  promo_type: PromotionType;
+  scope: PromotionScope;
+  target_id?: string;
+  coupon_code?: string;
+  discount_value: number;
+  buy_qty?: number;
+  get_qty?: number;
+  min_purchase_amount?: number;
+  max_discount_amount?: number;
+  stackable: boolean;
+  priority: number;
+  starts_at?: string;
+  ends_at?: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface StoreTransfer {
+  id: string;
+  transfer_number: string;
+  from_store_id: string;
+  from_store_name: string;
+  to_store_id: string;
+  to_store_name: string;
+  status: 'pending' | 'in_transit' | 'completed' | 'cancelled';
+  notes?: string;
+  created_by: string;
+  items: Array<{
+    product_id: string;
+    product_name: string;
+    barcode: string;
+    quantity: number;
+  }>;
+  created_at: string;
+  completed_at?: string;
+}
+
+export type HardwareDeviceType =
+  | 'usb_scanner'
+  | 'bluetooth_scanner'
+  | 'thermal_printer'
+  | 'label_printer'
+  | 'weighing_scale'
+  | 'cash_drawer'
+  | 'customer_display'
+  | 'rfid_reader';
+
+export type HardwareConnectionMode =
+  | 'keyboard_wedge'
+  | 'web_usb'
+  | 'web_serial'
+  | 'web_hid'
+  | 'network_websocket'
+  | 'local_connector'
+  | 'browser_print';
+
+export interface HardwareDevice {
+  id: string;
+  store_id: string;
+  name: string;
+  device_type: HardwareDeviceType;
+  connection_mode: HardwareConnectionMode;
+  status: 'connected' | 'disconnected' | 'error';
+  config: Record<string, unknown>;
+  last_connected_at?: string;
+  notes?: string;
+  created_at: string;
+}
+
+export interface WhatsAppReceiptLog {
+  id: string;
+  store_id?: string;
+  invoice_id?: string;
+  invoice_number: string;
+  recipient_phone: string;
+  customer_consent: boolean;
+  template_name: string;
+  delivery_status: 'queued' | 'sent' | 'delivered' | 'failed' | 'fallback_link';
+  provider_message_id?: string;
+  retry_count: number;
+  error_message?: string;
+  created_at: string;
+}
+
+export type AnomalyCategory =
+  | 'unusual_discount'
+  | 'bill_cancellation'
+  | 'repeated_refund'
+  | 'repeated_reprint'
+  | 'manual_price_change'
+  | 'unusual_stock_adjustment'
+  | 'failed_payment'
+  | 'login_failure';
+
+export interface AnomalyAlert {
+  id: string;
+  store_id: string;
+  category: AnomalyCategory;
+  severity: 'low' | 'medium' | 'high';
+  actor_name: string;
+  actor_role: UserRole;
+  reference_type?: string;
+  reference_id?: string;
+  previous_value?: string;
+  new_value?: string;
+  summary: string;
+  status: 'open' | 'reviewed' | 'dismissed';
+  reviewed_by?: string;
+  reviewed_at?: string;
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: string;
+  store_id: string;
+  category: string;
+  severity: 'info' | 'warning' | 'critical' | 'success';
+  title: string;
+  message: string;
+  action_href?: string;
+  target_roles: UserRole[];
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface OperatingExpense {
+  id: string;
+  store_id: string;
+  title: string;
+  category: string;
+  amount: number;
+  payment_method: string;
+  expense_date: string;
+  notes?: string;
+  created_at: string;
+}
+
+export interface InventoryPrediction {
+  product_id: string;
+  product_name: string;
+  barcode: string;
+  current_stock: number;
+  min_threshold: number;
+  safety_stock: number;
+  lead_time_days: number;
+  avg_daily_sales: number;
+  total_sold_period: number;
+  days_remaining: number | null;
+  predicted_stockout_date: string | null;
+  velocity_class: 'fast_moving' | 'steady' | 'slow_moving' | 'dead_stock';
+  trend: 'spike' | 'declining' | 'stable';
+  recommended_reorder_qty: number;
+  needs_reorder: boolean;
+  stock_health: 'healthy' | 'warning' | 'critical' | 'overstock';
+  confidence: 'high' | 'medium' | 'low';
+  confidence_note: string;
+}
+
+export interface ProductProfitMetric {
+  product_id: string;
+  product_name: string;
+  category_name: string;
+  purchase_cost: number;
+  selling_price: number;
+  units_sold: number;
+  gross_revenue: number;
+  discount_impact: number;
+  tax_collected: number;
+  cogs: number;
+  gross_profit: number;
+  gross_margin_pct: number;
+  is_selling_at_loss: boolean;
+}
+
 

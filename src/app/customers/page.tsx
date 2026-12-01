@@ -108,11 +108,16 @@ export default function CustomersPage() {
           {filtered.map((cust) => (
             <div key={cust.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h3 className="font-bold text-slate-900 text-sm truncate">{cust.name}</h3>
-                  <span className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-bold">
-                    {cust.total_purchases} orders
-                  </span>
+                  <div className="flex items-center space-x-1 shrink-0">
+                    <span className="text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full font-bold uppercase">
+                      {cust.loyalty_tier || 'bronze'}
+                    </span>
+                    <span className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-bold">
+                      {cust.total_purchases} orders
+                    </span>
+                  </div>
                 </div>
                 <div className="mt-2 space-y-1 text-xs text-slate-500">
                   <p className="flex items-center space-x-1 font-mono">
@@ -136,8 +141,13 @@ export default function CustomersPage() {
 
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                 <div>
-                  <span className="text-[10px] text-slate-400 uppercase font-semibold">Total Spent</span>
-                  <p className="font-extrabold text-slate-900">{formatCurrency(cust.total_spent)}</p>
+                  <span className="text-[10px] text-slate-400 uppercase font-semibold">Total Spent • Loyalty</span>
+                  <p className="font-extrabold text-slate-900">
+                    {formatCurrency(cust.total_spent)}{' '}
+                    <span className="text-amber-600 font-mono text-[11px]">
+                      ({cust.loyalty_points || 0} pts)
+                    </span>
+                  </p>
                 </div>
 
                 <button

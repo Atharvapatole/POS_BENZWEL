@@ -246,9 +246,29 @@ function PermanentCustomerDisplayContent() {
               </p>
             </div>
 
-            <div className="pt-2 flex items-center justify-center space-x-2 text-xs text-slate-400">
+            {/* Promotional & Loyalty Highlights on Idle Counter Screen */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left pt-2">
+              <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-amber-300 block">
+                  Member Rewards
+                </span>
+                <p className="text-xs text-white font-semibold mt-0.5">
+                  Share your mobile number to earn BENZWELL Loyalty Points on every purchase.
+                </p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-300 block">
+                  Instant Digital Bill
+                </span>
+                <p className="text-xs text-white font-semibold mt-0.5">
+                  Scan &amp; pay with any UPI app, then download your GST PDF invoice directly via QR.
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-1 flex items-center justify-center space-x-2 text-xs text-slate-400">
               <Sparkles size={14} className="text-blue-400" />
-              <span>BENZWELL POS • High-Speed Retail Billing</span>
+              <span>BENZWELL POS • High-Speed Smart Retail</span>
             </div>
           </div>
         </main>
@@ -641,10 +661,19 @@ function PermanentCustomerDisplayContent() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left: PRODUCT | QTY | PRICE | TOTAL Table (8 cols) */}
             <div className="lg:col-span-8 bg-white rounded-3xl shadow-md border border-slate-200 overflow-hidden">
-              <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center space-x-2.5">
                   <ShoppingBag size={20} className="text-blue-600" />
-                  <h1 className="font-extrabold text-slate-900 text-lg">Your Live Bill</h1>
+                  <div>
+                    <h1 className="font-extrabold text-slate-900 text-lg">
+                      {session.customer_name && session.customer_name !== 'Walk-in Customer'
+                        ? `Welcome, ${session.customer_name}!`
+                        : 'Your Live Bill'}
+                    </h1>
+                    {session.customer_name && session.customer_name !== 'Walk-in Customer' && (
+                      <p className="text-[11px] text-slate-500">Live itemized counter display</p>
+                    )}
+                  </div>
                 </div>
                 <span className="text-xs font-bold bg-blue-100 text-blue-700 px-3 py-1 rounded-full">
                   {session.items.reduce((s, i) => s + i.quantity, 0)} Items
@@ -662,17 +691,39 @@ function PermanentCustomerDisplayContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm sm:text-base">
-                    {session.items.map((item) => (
-                      <tr key={item.product_id} className="hover:bg-blue-50/30 transition-colors">
+                    {session.items.map((item, idx) => (
+                      <tr
+                        key={item.product_id}
+                        className={`transition-all duration-300 ${
+                          idx === 0 ? 'bg-blue-50/40' : 'hover:bg-blue-50/30'
+                        }`}
+                      >
                         <td className="py-4 px-5">
-                          <p className="font-bold text-slate-900">{item.product_name}</p>
-                          <div className="flex items-center space-x-2 text-xs text-slate-400 mt-0.5">
-                            {item.gst_rate > 0 && <span>GST {item.gst_rate}%</span>}
-                            {item.discount_amount > 0 && (
-                              <span className="text-emerald-600 font-semibold">
-                                Discount -{formatCurrency(item.discount_amount)}
-                              </span>
+                          <div className="flex items-center space-x-3">
+                            {item.image_url && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={item.image_url}
+                                alt={item.product_name}
+                                className="h-10 w-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                              />
                             )}
+                            <div>
+                              <p className="font-bold text-slate-900">{item.product_name}</p>
+                              <div className="flex items-center space-x-2 text-xs text-slate-400 mt-0.5">
+                                {item.gst_rate > 0 && <span>GST {item.gst_rate}%</span>}
+                                {item.mrp && item.mrp > item.unit_price && (
+                                  <span className="text-emerald-600 font-semibold">
+                                    MRP ₹{item.mrp.toFixed(0)} • Save ₹{((item.mrp - item.unit_price) * item.quantity).toFixed(2)}
+                                  </span>
+                                )}
+                                {item.discount_amount > 0 && (
+                                  <span className="text-emerald-600 font-semibold">
+                                    Discount -{formatCurrency(item.discount_amount)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-4 px-3 text-center font-extrabold text-slate-800">
@@ -734,6 +785,20 @@ function PermanentCustomerDisplayContent() {
                   {formatCurrency(session.grand_total)}
                 </p>
               </div>
+
+              {(() => {
+                const mrpSavings = session.items.reduce(
+                  (sum, it) =>
+                    sum + Math.max(0, (it.mrp || it.unit_price) - it.unit_price) * it.quantity,
+                  0
+                );
+                const totalSaved = Math.round((mrpSavings + (session.discount_amount || 0)) * 100) / 100;
+                return totalSaved > 0 ? (
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-center text-xs font-extrabold text-emerald-800">
+                    Total Savings on this Bill: {formatCurrency(totalSaved)}!
+                  </div>
+                ) : null;
+              })()}
 
               <div className="p-3 bg-blue-50 border border-blue-100 rounded-xl text-center text-xs font-semibold text-blue-800">
                 Cashier is scanning your items. Payment QR will appear shortly.

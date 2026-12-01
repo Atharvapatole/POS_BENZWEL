@@ -1,5 +1,8 @@
 'use client';
 
+import DigitalReceiptActions from '@/components/billing/DigitalReceiptActions';
+import { benzwellStore } from '@/lib/storage/benzwell-store';
+
 // =====================================================================
 // BENZWELL POS - Receipt & Invoice Printing Modal
 // Supports 80mm Thermal, 58mm Thermal, and A4 PDF Layouts
@@ -283,11 +286,21 @@ export default function ThermalReceiptModal({
           </div>
         </div>
 
+        {/* WhatsApp & Email Digital Receipt Delivery */}
+        <DigitalReceiptActions
+          invoice={invoice}
+          settings={settings}
+          invoiceDownloadToken={invoiceDownloadToken ?? undefined}
+        />
+
         {/* Action Toolbar - No Print */}
         <div className="no-print bg-white border-t border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center space-x-2">
             <button
-              onClick={handleBrowserPrint}
+              onClick={() => {
+                benzwellStore.recordInvoiceReprint(invoice.invoice_number);
+                handleBrowserPrint();
+              }}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center space-x-1.5"
             >
               <Printer size={15} />

@@ -13,15 +13,16 @@ import PaymentModal from '@/components/billing/PaymentModal';
 import ThermalReceiptModal from '@/components/billing/ThermalReceiptModal';
 import CustomerSessionPanel from '@/components/billing/CustomerSessionPanel';
 import MarkAsPaidDialog from '@/components/billing/MarkAsPaidDialog';
-import { 
-  ShoppingCart, 
-  Trash2, 
-  Plus, 
-  Minus, 
-  User, 
-  Search, 
-  Percent, 
-  RotateCcw, 
+import VoicePosAssistant from '@/components/billing/VoicePosAssistant';
+import {
+  ShoppingCart,
+  Trash2,
+  Plus,
+  Minus,
+  User,
+  Search,
+  Percent,
+  RotateCcw,
   PackageSearch,
   Check,
   MonitorSmartphone,
@@ -29,7 +30,9 @@ import {
   ShieldCheck,
   Lock,
   ExternalLink,
-  BellRing
+  BellRing,
+  Tag,
+  Award,
 } from 'lucide-react';
 import {
   benzwellStore,
@@ -68,6 +71,11 @@ export default function BillingPage() {
   // Cart State
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [billDiscountPercent, setBillDiscountPercent] = useState<number>(0);
+  const [couponCode, setCouponCode] = useState<string>('');
+  const [appliedPromoDiscount, setAppliedPromoDiscount] = useState<number>(0);
+  const [appliedPromoLabel, setAppliedPromoLabel] = useState<string>('');
+  const [promoMsg, setPromoMsg] = useState<string>('');
+  const [redeemPoints, setRedeemPoints] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
 
   // Product Search Modal (F3)
@@ -257,6 +265,11 @@ export default function BillingPage() {
   const handleNewBill = async () => {
     setCartItems([]);
     setBillDiscountPercent(0);
+    setCouponCode('');
+    setAppliedPromoDiscount(0);
+    setAppliedPromoLabel('');
+    setPromoMsg('');
+    setRedeemPoints(0);
     setNotes('');
     setShowPaymentModal(false);
     setShowReceiptModal(false);
@@ -284,6 +297,32 @@ export default function BillingPage() {
       // Offline mode - local reset still works
     }
   };
+
+  // Cart Calculations (declared before display sync hook)
+  const grossAmount = cartItems.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
+  const itemsDiscount = cartItems.reduce((sum, item) => sum + item.discount_amount, 0);
+  const billDiscount = Math.round(((grossAmount - itemsDiscount) * (billDiscountPercent / 100) + Number.EPSILON) * 100) / 100;
+  const pointValueRs = storeSettings.point_value_inr ?? 1;
+  const loyaltyDiscountRs = Math.round(redeemPoints * pointValueRs * 100) / 100;
+  const extraDiscount = appliedPromoDiscount + loyaltyDiscountRs;
+  const netAfterItems = Math.max(0, grossAmount - itemsDiscount);
+  const effectiveBillDiscountPercent =
+    netAfterItems > 0
+      ? Math.min(100, billDiscountPercent + (extraDiscount / netAfterItems) * 100)
+      : billDiscountPercent;
+  const totalDiscount = Math.min(grossAmount, itemsDiscount + billDiscount + extraDiscount);
+
+  const totalTaxable = cartItems.reduce((sum, item) => sum + item.taxable_amount, 0);
+  const totalCgst = cartItems.reduce((sum, item) => sum + item.cgst_amount, 0);
+  const totalSgst = cartItems.reduce((sum, item) => sum + item.sgst_amount, 0);
+  const totalIgst = cartItems.reduce((sum, item) => sum + item.igst_amount, 0);
+  const totalTax = totalCgst + totalSgst + totalIgst;
+
+  const rawTotal = Math.max(0, grossAmount - totalDiscount);
+  const roundOff = Math.round((Math.round(rawTotal) - rawTotal + Number.EPSILON) * 100) / 100;
+  const grandTotal = Math.round(rawTotal);
+
+  const totalUnits = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
   // Sync cart, discounts, customer, and shop info to Permanent Customer Display in real time
   useEffect(() => {
@@ -315,7 +354,7 @@ export default function BillingPage() {
             discount_amount: it.discount_amount,
             gst_rate: it.gst_rate,
           })),
-          discount_percent: billDiscountPercent,
+          discount_percent: effectiveBillDiscountPercent,
           additional_charges: 0,
           customer_name: selectedCustomer?.name || 'Walk-in Customer',
           customer_phone: selectedCustomer?.phone || '',
@@ -341,7 +380,7 @@ export default function BillingPage() {
     return () => clearTimeout(timer);
   }, [
     cartItems,
-    billDiscountPercent,
+    effectiveBillDiscountPercent,
     selectedCustomer,
     upcomingInvoiceNumber,
     storeSettings,
@@ -367,23 +406,52 @@ export default function BillingPage() {
     setNewCustomerPhone('');
   };
 
-  // Cart Calculations
-  const grossAmount = cartItems.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
-  const itemsDiscount = cartItems.reduce((sum, item) => sum + item.discount_amount, 0);
-  const billDiscount = Math.round(((grossAmount - itemsDiscount) * (billDiscountPercent / 100) + Number.EPSILON) * 100) / 100;
-  const totalDiscount = itemsDiscount + billDiscount;
+  const handleApplyCoupon = async () => {
+    if (isBillFrozen || cartItems.length === 0) return;
+    setPromoMsg('');
+    try {
+      const res = await fetch('/api/promotions/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cartItems,
+          grossSubtotal: netAfterItems,
+          promotions: benzwellStore.getPromotions(),
+          couponCode: couponCode.trim() || undefined,
+          customerTier: selectedCustomer.loyalty_tier || 'bronze',
+        }),
+      });
+      const data = await res.json();
+      if (data.rejectedReason) {
+        setAppliedPromoDiscount(0);
+        setAppliedPromoLabel('');
+        setPromoMsg(data.rejectedReason);
+      } else {
+        setAppliedPromoDiscount(data.totalPromoDiscount || 0);
+        const names = (data.appliedPromotions || []).map((a: { name: string }) => a.name).join(', ');
+        setAppliedPromoLabel(names);
+        setPromoMsg(
+          data.totalPromoDiscount > 0
+            ? `Applied ${names}: -${formatCurrency(data.totalPromoDiscount)}`
+            : 'No eligible active promotions matched current cart.'
+        );
+      }
+    } catch {
+      setPromoMsg('Could not validate promotion.');
+    }
+  };
 
-  const totalTaxable = cartItems.reduce((sum, item) => sum + item.taxable_amount, 0);
-  const totalCgst = cartItems.reduce((sum, item) => sum + item.cgst_amount, 0);
-  const totalSgst = cartItems.reduce((sum, item) => sum + item.sgst_amount, 0);
-  const totalIgst = cartItems.reduce((sum, item) => sum + item.igst_amount, 0);
-  const totalTax = totalCgst + totalSgst + totalIgst;
-
-  const rawTotal = Math.max(0, grossAmount - totalDiscount);
-  const roundOff = Math.round((Math.round(rawTotal) - rawTotal + Number.EPSILON) * 100) / 100;
-  const grandTotal = Math.round(rawTotal);
-
-  const totalUnits = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+  const handleDiscountInputChange = (nextPct: number) => {
+    const clean = Math.min(100, Math.max(0, isNaN(nextPct) ? 0 : nextPct));
+    const currentRole = benzwellStore.getProfile().role;
+    const cap = storeSettings.max_cashier_discount_pct ?? 10;
+    if (currentRole === 'cashier' && clean > cap) {
+      showNotice('warning', `Cashier discount limit is ${cap}%. Owner/Manager role required for higher discounts.`);
+      setBillDiscountPercent(cap);
+      return;
+    }
+    setBillDiscountPercent(clean);
+  };
 
   // Persist finalized invoice into local BENZWELL store (increments sequence & deducts inventory atomically)
   const finalizeLocalInvoice = (payments: Payment[], primaryMethod: PaymentMethod, invoiceNo: string) => {
@@ -420,7 +488,7 @@ export default function BillingPage() {
       invoice_date: new Date().toISOString(),
       subtotal: grossAmount,
       discount_amount: totalDiscount,
-      discount_percent: billDiscountPercent,
+      discount_percent: Math.round(effectiveBillDiscountPercent * 100) / 100,
       taxable_amount: totalTaxable,
       cgst_amount: totalCgst,
       sgst_amount: totalSgst,
@@ -432,7 +500,8 @@ export default function BillingPage() {
       balance_due: 0,
       payment_status: 'paid',
       payment_method: primaryMethod,
-      notes,
+      notes: [appliedPromoLabel ? `Promo: ${appliedPromoLabel}` : '', notes].filter(Boolean).join(' | '),
+      loyalty_points_redeemed: redeemPoints,
       print_count: 1,
       is_cancelled: false,
       items: invoiceItemsPayload as unknown as Invoice['items'],
@@ -475,7 +544,7 @@ export default function BillingPage() {
             discount_amount: it.discount_amount,
             gst_rate: it.gst_rate,
           })),
-          discount_percent: billDiscountPercent,
+          discount_percent: effectiveBillDiscountPercent,
           additional_charges: 0,
         }),
       });
@@ -547,7 +616,7 @@ export default function BillingPage() {
           discount_amount: it.discount_amount,
           gst_rate: it.gst_rate,
         })),
-        discount_percent: billDiscountPercent,
+        discount_percent: effectiveBillDiscountPercent,
       }),
     });
 
@@ -701,6 +770,59 @@ export default function BillingPage() {
             </button>
           </div>
         </div>
+
+        {/* VOICE POS ASSISTANT BAR */}
+        <VoicePosAssistant
+          products={allProducts}
+          todaySales={
+            mounted
+              ? benzwellStore
+                  .getInvoices()
+                  .filter(
+                    (i) =>
+                      !i.is_cancelled &&
+                      i.invoice_date.slice(0, 10) ===
+                        new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+                  )
+                  .reduce((s, i) => s + i.grand_total, 0)
+              : 0
+          }
+          todayBillCount={
+            mounted
+              ? benzwellStore
+                  .getInvoices()
+                  .filter(
+                    (i) =>
+                      !i.is_cancelled &&
+                      i.invoice_date.slice(0, 10) ===
+                        new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+                  ).length
+              : 0
+          }
+          cartCount={totalUnits}
+          cartTotal={grandTotal}
+          isFrozen={isBillFrozen}
+          onAddProductByQuantity={(prod, qty) => {
+            handleProductScanned(prod, qty);
+            showNotice('success', `Voice added ${qty} × ${prod.name}`);
+          }}
+          onSearchQuery={(q) => {
+            setProductSearchQuery(q);
+            setShowProductSearch(true);
+          }}
+          onRemoveLastItem={() => {
+            if (cartItems.length > 0) {
+              handleRemoveItem(cartItems[0].id);
+            }
+          }}
+          onApplyDiscountRupees={(rupees) => {
+            if (netAfterItems > 0) {
+              const pct = Math.min(100, Math.round((rupees / netAfterItems) * 10000) / 100);
+              handleDiscountInputChange(pct);
+            }
+          }}
+          onShowSummaryToast={(msg) => showNotice('info', msg)}
+        />
 
         {/* REAL-TIME CHECKOUT / FROZEN PAYMENT BANNER */}
         {(sessionToast || isBillFrozen) && (
@@ -946,10 +1068,71 @@ export default function BillingPage() {
                     disabled={isBillFrozen}
                     value={billDiscountPercent || ''}
                     placeholder="0"
-                    onChange={(e) => setBillDiscountPercent(Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
+                    onChange={(e) => handleDiscountInputChange(parseFloat(e.target.value) || 0)}
                     className="w-16 px-2 py-1 text-right text-xs border border-slate-300 rounded font-bold focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:bg-slate-100 disabled:opacity-60"
                   />
                 </div>
+
+                {/* Coupon / Promotion Code */}
+                <div className="flex items-center gap-1.5 pt-1">
+                  <div className="relative flex-1">
+                    <Tag size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      disabled={isBillFrozen || cartItems.length === 0}
+                      value={couponCode}
+                      onChange={(e) => setCouponCode(e.target.value)}
+                      placeholder="Promo coupon (e.g. BENZ10)"
+                      className="w-full pl-6 pr-2 py-1 text-[11px] font-mono uppercase border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-slate-100"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isBillFrozen || cartItems.length === 0}
+                    onClick={handleApplyCoupon}
+                    className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[11px] font-bold disabled:opacity-50"
+                  >
+                    Apply
+                  </button>
+                </div>
+                {promoMsg && (
+                  <p className="text-[10px] font-medium text-indigo-700">{promoMsg}</p>
+                )}
+
+                {/* Loyalty Points Redemption */}
+                {(selectedCustomer.loyalty_points || 0) >= (storeSettings.min_redemption_points ?? 50) && (
+                  <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-amber-800 flex items-center space-x-1">
+                        <Award size={12} />
+                        <span>Redeem ({selectedCustomer.loyalty_points} pts)</span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBillFrozen}
+                        onClick={() =>
+                          setRedeemPoints(
+                            redeemPoints > 0
+                              ? 0
+                              : Math.min(
+                                  selectedCustomer.loyalty_points || 0,
+                                  Math.floor(netAfterItems / (storeSettings.point_value_inr ?? 1))
+                                )
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px]"
+                      >
+                        {redeemPoints > 0 ? 'Remove' : 'Redeem Max'}
+                      </button>
+                    </div>
+                    {redeemPoints > 0 && (
+                      <p className="text-[10px] text-amber-800 font-semibold">
+                        Using {redeemPoints} pts (-{formatCurrency(loyaltyDiscountRs)})
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {totalDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-medium">
                     <span>Discount Amount</span>

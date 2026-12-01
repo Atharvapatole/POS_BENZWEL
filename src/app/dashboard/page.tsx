@@ -5,50 +5,95 @@
 // Real-time Metrics & Analytics Calculated from Database Records
 // =====================================================================
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import AppLayout from '@/components/layout/AppLayout';
-import { 
-  TrendingUp, 
-  Receipt, 
-  Package, 
-  Users, 
-  AlertTriangle, 
-  CreditCard, 
-  Banknote, 
-  QrCode, 
-  ArrowUpRight, 
-  ShoppingCart, 
-  Boxes, 
-  Eye, 
-  Printer, 
-  CheckCircle2, 
-  Clock 
+import {
+  TrendingUp,
+  Receipt,
+  AlertTriangle,
+  QrCode,
+  ArrowUpRight,
+  Boxes,
+  Printer,
+  Sparkles,
+  BarChart3,
+  ShoppingCart,
 } from 'lucide-react';
-import { benzwellStore } from '@/lib/storage/benzwell-store';
+import { benzwellStore, DEFAULT_SETTINGS } from '@/lib/storage/benzwell-store';
+import {
+  computeInventoryPredictions,
+  computeProfitabilityReport,
+} from '@/lib/analytics/retail-intelligence';
 import { formatCurrency, formatDateTime } from '@/lib/utils/format';
-import { Invoice } from '@/types';
+import {
+  Customer,
+  Invoice,
+  OperatingExpense,
+  Product,
+  ProductCategory,
+  Profile,
+  StoreSettings,
+} from '@/types';
 import ThermalReceiptModal from '@/components/billing/ThermalReceiptModal';
 
 export default function DashboardPage() {
-  const [invoices, setInvoices] = useState(benzwellStore.getInvoices());
-  const [products, setProducts] = useState(benzwellStore.getProducts());
-  const [customers, setCustomers] = useState(benzwellStore.getCustomers());
-  const [payments, setPayments] = useState(benzwellStore.getPayments());
-  const [storeSettings] = useState(benzwellStore.getSettings());
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [expenses, setExpenses] = useState<OperatingExpense[]>([]);
+  const [storeSettings, setStoreSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
+  const [profile, setProfile] = useState<Profile | null>(null);
 
   // Invoice viewer modal
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
 
   useEffect(() => {
-    const unsub = benzwellStore.subscribe(() => {
+    const sync = () => {
       setInvoices(benzwellStore.getInvoices());
       setProducts(benzwellStore.getProducts());
+      setCategories(benzwellStore.getCategories());
       setCustomers(benzwellStore.getCustomers());
-      setPayments(benzwellStore.getPayments());
-    });
-    return () => unsub();
+      setExpenses(benzwellStore.getExpenses());
+      setStoreSettings(benzwellStore.getSettings());
+      setProfile(benzwellStore.getProfile());
+    };
+    sync();
+    return benzwellStore.subscribe(sync);
   }, []);
+
+  const predictionSummary = useMemo(
+    () => computeInventoryPredictions(products, invoices, 30),
+    [products, invoices]
+  );
+
+  const profitReport = useMemo(
+    () => computeProfitabilityReport(products, categories, invoices, expenses),
+    [products, categories, invoices, expenses]
+  );
+
+  // 7-day sales chart data computed directly from real invoices (Asia/Kolkata)
+  const last7DaysChart = useMemo(() => {
+    const days: Array<{ dateKey: string; label: string; total: number }> = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86400000);
+      const dateKey = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const label = d.toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        weekday: 'short',
+      });
+      days.push({ dateKey, label, total: 0 });
+    }
+    const map = new Map(days.map((d) => [d.dateKey, d]));
+    for (const inv of invoices) {
+      if (inv.is_cancelled) continue;
+      const key = inv.invoice_date.slice(0, 10);
+      const bucket = map.get(key);
+      if (bucket) bucket.total += inv.grand_total;
+    }
+    return days;
+  }, [invoices]);
 
   // Compute real metrics
   const todayStr = new Date().toISOString().split('T')[0];
@@ -250,6 +295,149 @@ export default function DashboardPage() {
             >
               Configure Store Settings
             </Link>
+          </div>
+        </div>
+
+        {/* INTELLIGENT ANALYTICS: 7-Day Revenue Trend, AI Stock Warnings & Top Profit */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* 7-Day Sales Trend Chart */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="font-bold text-slate-800 text-sm flex items-center space-x-1.5">
+                  <BarChart3 size={15} className="text-blue-600" />
+                  <span>7-Day Sales Trend (IST)</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">Live from recorded invoices</p>
+              </div>
+              <Link
+                href="/ai-assistant"
+                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center space-x-1"
+              >
+                <Sparkles size={12} />
+                <span>Ask AI</span>
+              </Link>
+            </div>
+            <div className="flex items-end justify-between gap-2 h-32 pt-3 border-b border-slate-100">
+              {(() => {
+                const maxDay = Math.max(1, ...last7DaysChart.map((d) => d.total));
+                return last7DaysChart.map((d) => {
+                  const pct = Math.max(6, Math.round((d.total / maxDay) * 100));
+                  return (
+                    <div key={d.dateKey} className="flex-1 flex flex-col items-center gap-1.5">
+                      <span className="text-[9px] font-mono font-bold text-slate-500">
+                        {d.total > 0 ? `₹${Math.round(d.total)}` : ''}
+                      </span>
+                      <div className="w-full flex items-end justify-center h-20 bg-slate-50 rounded-t-md overflow-hidden">
+                        <div
+                          className="w-full bg-blue-600 rounded-t-md transition-all"
+                          style={{ height: `${pct}%` }}
+                          title={`${d.dateKey}: ${formatCurrency(d.total)}`}
+                        />
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-600">{d.label}</span>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+
+          {/* Smart Stockout Predictions Card */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-bold text-slate-800 text-sm flex items-center space-x-1.5">
+                <AlertTriangle size={15} className="text-amber-600" />
+                <span>Smart Inventory Warnings</span>
+              </h3>
+              <Link
+                href="/inventory"
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center space-x-1"
+              >
+                <span>Forecasts</span>
+                <ArrowUpRight size={13} />
+              </Link>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              {predictionSummary.predictions.filter((p) => p.needs_reorder).slice(0, 4).length ===
+              0 ? (
+                <p className="text-slate-500 text-xs py-6 text-center">
+                  All products are above reorder thresholds.
+                </p>
+              ) : (
+                predictionSummary.predictions
+                  .filter((p) => p.needs_reorder)
+                  .slice(0, 4)
+                  .map((p) => (
+                    <div
+                      key={p.product_id}
+                      className="flex items-center justify-between p-2.5 rounded-lg bg-amber-50/70 border border-amber-100"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <p className="font-bold text-slate-900 truncate">{p.product_name}</p>
+                        <p className="text-[10px] text-slate-600">
+                          Stock: {p.current_stock} •{' '}
+                          {p.days_remaining !== null ? `~${p.days_remaining}d left` : 'Low stock'}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-amber-600 text-white text-[10px] font-bold shrink-0">
+                        Order +{p.recommended_reorder_qty}
+                      </span>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+
+          {/* Top Profitable Products Snapshot (Owner/Manager) */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-bold text-slate-800 text-sm flex items-center space-x-1.5">
+                <TrendingUp size={15} className="text-emerald-600" />
+                <span>Profitability Snapshot</span>
+              </h3>
+              {profile?.role !== 'cashier' && (
+                <Link
+                  href="/profitability"
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center space-x-1"
+                >
+                  <span>Full Engine</span>
+                  <ArrowUpRight size={13} />
+                </Link>
+              )}
+            </div>
+            {profile?.role === 'cashier' ? (
+              <p className="text-xs text-slate-500 py-8 text-center">
+                Profitability details are restricted to Owner and Manager roles.
+              </p>
+            ) : (
+              <div className="space-y-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-2 pb-2 border-b border-slate-100">
+                  <div className="p-2 bg-emerald-50 rounded-lg">
+                    <span className="text-[10px] text-emerald-700 font-bold uppercase">Gross Profit</span>
+                    <p className="font-mono font-black text-emerald-900">
+                      {formatCurrency(profitReport.totals.grossProfit)}
+                    </p>
+                  </div>
+                  <div className="p-2 bg-blue-50 rounded-lg">
+                    <span className="text-[10px] text-blue-700 font-bold uppercase">Net Profit</span>
+                    <p className="font-mono font-black text-blue-900">
+                      {formatCurrency(profitReport.totals.netProfit)}
+                    </p>
+                  </div>
+                </div>
+                {profitReport.products.slice(0, 3).map((pm) => (
+                  <div key={pm.product_id} className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-700 truncate pr-2">
+                      {pm.product_name}
+                    </span>
+                    <span className="font-mono font-bold text-emerald-700 shrink-0">
+                      {formatCurrency(pm.gross_profit)} ({pm.gross_margin_pct}%)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

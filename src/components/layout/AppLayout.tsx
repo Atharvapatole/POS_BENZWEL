@@ -1,5 +1,19 @@
 'use client';
 
+import {
+  Sparkles as SparklesIcon,
+  TrendingUp as ProfitIcon,
+  Tag as TagIcon,
+  Award as AwardIcon,
+  Store as BranchIcon,
+  Cpu as CpuIcon,
+  Camera as CameraIcon,
+  FileSearch as FileSearchIcon,
+  Bell as BellIcon,
+  Menu as MenuIcon,
+  X as CloseIcon,
+} from 'lucide-react';
+
 // =====================================================================
 // BENZWELL POS - Main Application Navigation & Shell
 // Brand: BENZWELL
@@ -47,16 +61,25 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, roles: ['owner', 'manager'] },
   { name: 'New Billing', href: '/billing', icon: ShoppingCart, roles: ['owner', 'manager', 'cashier'], highlight: true },
+  { name: 'AI Assistant', href: '/ai-assistant', icon: SparklesIcon, roles: ['owner', 'manager', 'cashier'] },
+  { name: 'Smart Scanner', href: '/smart-scanner', icon: CameraIcon, roles: ['owner', 'manager'] },
   { name: 'Sales History', href: '/sales', icon: History, roles: ['owner', 'manager', 'cashier'] },
   { name: 'Products', href: '/products', icon: Package, roles: ['owner', 'manager'] },
   { name: 'Categories', href: '/categories', icon: Layers, roles: ['owner', 'manager'] },
   { name: 'Barcode Management', href: '/barcodes', icon: QrCode, roles: ['owner', 'manager'] },
   { name: 'Inventory', href: '/inventory', icon: Boxes, roles: ['owner', 'manager'] },
+  { name: 'Profitability', href: '/profitability', icon: ProfitIcon, roles: ['owner', 'manager'] },
+  { name: 'Promotions', href: '/promotions', icon: TagIcon, roles: ['owner', 'manager'] },
   { name: 'Customers', href: '/customers', icon: Users, roles: ['owner', 'manager', 'cashier'] },
+  { name: 'Loyalty', href: '/loyalty', icon: AwardIcon, roles: ['owner', 'manager', 'cashier'] },
   { name: 'Suppliers', href: '/suppliers', icon: Truck, roles: ['owner', 'manager'] },
   { name: 'Purchases', href: '/purchases', icon: Receipt, roles: ['owner', 'manager'] },
   { name: 'Returns & Refunds', href: '/returns', icon: RotateCcw, roles: ['owner', 'manager'] },
+  { name: 'Multi-Store', href: '/stores', icon: BranchIcon, roles: ['owner', 'manager'] },
+  { name: 'Device Centre', href: '/devices', icon: CpuIcon, roles: ['owner', 'manager', 'cashier'] },
   { name: 'Reports', href: '/reports', icon: BarChart3, roles: ['owner', 'manager'] },
+  { name: 'Audit & Security', href: '/audit', icon: FileSearchIcon, roles: ['owner', 'manager'] },
+  { name: 'Notifications', href: '/notifications', icon: BellIcon, roles: ['owner', 'manager', 'cashier'] },
   { name: 'Users & Permissions', href: '/users', icon: ShieldCheck, roles: ['owner'] },
   { name: 'Settings', href: '/settings', icon: SettingsIcon, roles: ['owner'] },
 ];
@@ -69,6 +92,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [currentProfile, setCurrentProfile] = useState(DEFAULT_PROFILE);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [store, setStore] = useState(DEFAULT_STORE);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
 
   useEffect(() => {
     // Clock in Asia/Kolkata
@@ -95,11 +120,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     window.addEventListener('offline', handleOffline);
 
     // Hydrate profile & store from localStorage on client mount & subscribe to changes
-    setCurrentProfile(benzwellStore.getProfile());
-    setStore(benzwellStore.getStore());
-    const unsubscribe = benzwellStore.subscribe(() => {
-      setCurrentProfile(benzwellStore.getProfile());
-    });
+    const syncStoreMeta = () => {
+      const prof = benzwellStore.getProfile();
+      setCurrentProfile(prof);
+      setStore(benzwellStore.getStore());
+      const unread = benzwellStore
+        .getNotifications()
+        .filter((n) => !n.is_read && (!n.target_roles || n.target_roles.includes(prof.role)))
+        .length;
+      setUnreadNotifications(unread);
+    };
+    syncStoreMeta();
+    const unsubscribe = benzwellStore.subscribe(syncStoreMeta);
 
     return () => {
       clearInterval(interval);
@@ -120,11 +152,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-100 text-slate-900 font-sans">
+      {/* MOBILE OVERLAY BACKDROP */}
+      {mobileOpen && (
+        <div
+          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 bg-black/50 z-30 md:hidden"
+        />
+      )}
+
       {/* SIDEBAR */}
       <aside 
-        className={`no-print flex flex-col bg-benzwell-900 text-white transition-all duration-300 z-30 shadow-xl ${
-          collapsed ? 'w-20' : 'w-64'
-        }`}
+        className={`no-print fixed inset-y-0 left-0 md:static flex flex-col bg-benzwell-900 text-white transition-all duration-300 z-40 shadow-xl ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        } ${collapsed ? 'w-20' : 'w-64'}`}
       >
         {/* Brand Header */}
         <div className="flex items-center justify-between px-4 py-4 border-b border-slate-800 bg-benzwell-950/60">
@@ -180,6 +220,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={() => setMobileOpen(false)}
                 className={`flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
                   isActive
                     ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30 font-semibold'
@@ -265,8 +306,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* MAIN VIEWPORT */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* TOP APP BAR */}
-        <header className="no-print h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between shrink-0 shadow-sm z-20">
+        <header className="no-print h-14 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between shrink-0 shadow-sm z-20">
           <div className="flex items-center space-x-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen((o) => !o)}
+              className="md:hidden p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200"
+              aria-label="Toggle navigation drawer"
+            >
+              {mobileOpen ? <CloseIcon size={18} /> : <MenuIcon size={18} />}
+            </button>
             <span className="font-bold text-slate-800 text-base tracking-tight">
               BENZWELL
             </span>
@@ -276,7 +325,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </span>
           </div>
 
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-2 sm:space-x-4">
+            {/* Notification Bell */}
+            <Link
+              href="/notifications"
+              className="relative p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors"
+              title="Notifications Centre"
+            >
+              <BellIcon size={15} />
+              {unreadNotifications > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center">
+                  {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                </span>
+              )}
+            </Link>
+
             {/* Keyboard Shortcuts Trigger */}
             <button
               onClick={() => setShowShortcuts(true)}

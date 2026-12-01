@@ -19,52 +19,95 @@ import {
   RotateCcw,
   Save
 } from 'lucide-react';
-import { benzwellStore } from '@/lib/storage/benzwell-store';
+import { benzwellStore, DEFAULT_SETTINGS } from '@/lib/storage/benzwell-store';
 import { StoreSettings } from '@/types';
 import { isValidUPIVpa } from '@/lib/utils/upi';
 
 export default function SettingsPage() {
-  const [settings, setSettings] = useState<StoreSettings>(benzwellStore.getSettings());
-  const [activeTab, setActiveTab] = useState<'general' | 'payments' | 'scanner' | 'printing'>('general');
+  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
+  const [activeTab, setActiveTab] = useState<'general' | 'payments' | 'scanner' | 'printing' | 'smart'>('general');
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [upiError, setUpiError] = useState<string | null>(null);
 
   // Form State
-  const [businessName, setBusinessName] = useState(settings.business_name);
-  const [tradeName, setTradeName] = useState(settings.trade_name);
-  const [gstin, setGstin] = useState(settings.gstin);
-  const [phone, setPhone] = useState(settings.phone);
-  const [email, setEmail] = useState(settings.email);
-  const [address, setAddress] = useState(settings.address);
-  const [city, setCity] = useState(settings.city);
-  const [state, setState] = useState(settings.state);
-  const [stateCode, setStateCode] = useState(settings.state_code);
-  const [invoicePrefix, setInvoicePrefix] = useState(settings.invoice_prefix);
+  const [businessName, setBusinessName] = useState(DEFAULT_SETTINGS.business_name);
+  const [tradeName, setTradeName] = useState(DEFAULT_SETTINGS.trade_name);
+  const [gstin, setGstin] = useState(DEFAULT_SETTINGS.gstin);
+  const [phone, setPhone] = useState(DEFAULT_SETTINGS.phone);
+  const [email, setEmail] = useState(DEFAULT_SETTINGS.email);
+  const [address, setAddress] = useState(DEFAULT_SETTINGS.address);
+  const [city, setCity] = useState(DEFAULT_SETTINGS.city);
+  const [state, setState] = useState(DEFAULT_SETTINGS.state);
+  const [stateCode, setStateCode] = useState(DEFAULT_SETTINGS.state_code);
+  const [invoicePrefix, setInvoicePrefix] = useState(DEFAULT_SETTINGS.invoice_prefix);
 
   // UPI
-  const [upiVpa, setUpiVpa] = useState(settings.upi_vpa);
-  const [upiMerchantName, setUpiMerchantName] = useState(settings.upi_merchant_name);
-  const [enableUpi, setEnableUpi] = useState(settings.enable_upi);
-  const [enableCash, setEnableCash] = useState(settings.enable_cash);
-  const [enableCard, setEnableCard] = useState(settings.enable_card);
+  const [upiVpa, setUpiVpa] = useState(DEFAULT_SETTINGS.upi_vpa);
+  const [upiMerchantName, setUpiMerchantName] = useState(DEFAULT_SETTINGS.upi_merchant_name);
+  const [enableUpi, setEnableUpi] = useState(DEFAULT_SETTINGS.enable_upi);
+  const [enableCash, setEnableCash] = useState(DEFAULT_SETTINGS.enable_cash);
+  const [enableCard, setEnableCard] = useState(DEFAULT_SETTINGS.enable_card);
 
   // Scanner
-  const [scanCooldown, setScanCooldown] = useState(settings.scan_cooldown_ms.toString());
-  const [soundOnScan, setSoundOnScan] = useState(settings.sound_on_scan);
-  const [autoAddProduct, setAutoAddProduct] = useState(settings.auto_add_product);
+  const [scanCooldown, setScanCooldown] = useState(DEFAULT_SETTINGS.scan_cooldown_ms.toString());
+  const [soundOnScan, setSoundOnScan] = useState(DEFAULT_SETTINGS.sound_on_scan);
+  const [autoAddProduct, setAutoAddProduct] = useState(DEFAULT_SETTINGS.auto_add_product);
 
   // Printing
-  const [thermalSize, setThermalSize] = useState(settings.thermal_printer_size);
-  const [autoPrint, setAutoPrint] = useState(settings.auto_print);
-  const [terms, setTerms] = useState(settings.terms_and_conditions);
-  const [footer, setFooter] = useState(settings.footer_note);
+  const [thermalSize, setThermalSize] = useState(DEFAULT_SETTINGS.thermal_printer_size);
+  const [autoPrint, setAutoPrint] = useState(DEFAULT_SETTINGS.auto_print);
+  const [terms, setTerms] = useState(DEFAULT_SETTINGS.terms_and_conditions);
+  const [footer, setFooter] = useState(DEFAULT_SETTINGS.footer_note);
+
+  // Loyalty & Cashier Controls
+  const [maxCashierDiscount, setMaxCashierDiscount] = useState(
+    String(DEFAULT_SETTINGS.max_cashier_discount_pct ?? 10)
+  );
+  const [pointsPerRupee, setPointsPerRupee] = useState(
+    String(DEFAULT_SETTINGS.points_per_rupee ?? 0.1)
+  );
+  const [pointValue, setPointValue] = useState(
+    String(DEFAULT_SETTINGS.point_value_inr ?? 1)
+  );
+  const [minRedeemPoints, setMinRedeemPoints] = useState(
+    String(DEFAULT_SETTINGS.min_redemption_points ?? 50)
+  );
 
   useEffect(() => {
-    const unsub = benzwellStore.subscribe(() => {
+    const hydrate = () => {
       const s = benzwellStore.getSettings();
       setSettings(s);
+      setBusinessName(s.business_name);
+      setTradeName(s.trade_name);
+      setGstin(s.gstin);
+      setPhone(s.phone);
+      setEmail(s.email);
+      setAddress(s.address);
+      setCity(s.city);
+      setState(s.state);
+      setStateCode(s.state_code);
+      setInvoicePrefix(s.invoice_prefix);
+      setUpiVpa(s.upi_vpa);
+      setUpiMerchantName(s.upi_merchant_name);
+      setEnableUpi(s.enable_upi);
+      setEnableCash(s.enable_cash);
+      setEnableCard(s.enable_card);
+      setScanCooldown(s.scan_cooldown_ms.toString());
+      setSoundOnScan(s.sound_on_scan);
+      setAutoAddProduct(s.auto_add_product);
+      setThermalSize(s.thermal_printer_size);
+      setAutoPrint(s.auto_print);
+      setTerms(s.terms_and_conditions);
+      setFooter(s.footer_note);
+      setMaxCashierDiscount(String(s.max_cashier_discount_pct ?? 10));
+      setPointsPerRupee(String(s.points_per_rupee ?? 0.1));
+      setPointValue(String(s.point_value_inr ?? 1));
+      setMinRedeemPoints(String(s.min_redemption_points ?? 50));
+    };
+    hydrate();
+    return benzwellStore.subscribe(() => {
+      setSettings(benzwellStore.getSettings());
     });
-    return () => unsub();
   }, []);
 
   const handleSave = (e: React.FormEvent) => {
@@ -100,6 +143,10 @@ export default function SettingsPage() {
       auto_print: autoPrint,
       terms_and_conditions: terms,
       footer_note: footer,
+      max_cashier_discount_pct: Math.min(100, Math.max(0, Number(maxCashierDiscount) || 10)),
+      points_per_rupee: Math.max(0, Number(pointsPerRupee) || 0.1),
+      point_value_inr: Math.max(0.1, Number(pointValue) || 1),
+      min_redemption_points: Math.max(1, parseInt(minRedeemPoints, 10) || 50),
     });
 
     setSettings(updated);
@@ -175,6 +222,15 @@ export default function SettingsPage() {
           >
             <Printer size={15} />
             <span>Thermal & Invoices</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('smart')}
+            className={`px-4 py-2 rounded-xl transition-all flex items-center space-x-2 ${
+              activeTab === 'smart' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ShieldAlert size={15} />
+            <span>Loyalty & Cashier Guard</span>
           </button>
         </div>
 
@@ -464,6 +520,63 @@ export default function SettingsPage() {
                   className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
               </div>
+            </div>
+          )}
+
+          {/* TAB 5: LOYALTY & CASHIER GUARDRAILS */}
+          {activeTab === 'smart' && (
+            <div className="space-y-4">
+              <h3 className="font-bold text-slate-900 text-sm border-b border-slate-100 pb-2">
+                Loyalty Program & Cashier Discount Controls
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Max Cashier Discount (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={maxCashierDiscount}
+                    onChange={(e) => setMaxCashierDiscount(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Points Earned / ₹1</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    value={pointsPerRupee}
+                    onChange={(e) => setPointsPerRupee(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">1 Point Value (₹)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    value={pointValue}
+                    onChange={(e) => setPointValue(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Min Redeem Points</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={minRedeemPoints}
+                    onChange={(e) => setMinRedeemPoints(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Discounts exceeding Max Cashier Discount (%) are blocked for Cashiers on /billing and logged as reviewable anomaly alerts in /audit.
+              </p>
             </div>
           )}
 
