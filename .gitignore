@@ -36,6 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# runtime local fallback storage
+/.benzwell-runtime/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
