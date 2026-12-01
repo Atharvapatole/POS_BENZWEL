@@ -70,7 +70,7 @@ export interface StoredBillingSession {
   expires_at: string;
 }
 
-interface StoredInvoiceToken {
+export interface StoredInvoiceToken {
   id: string;
   invoice_id?: string | null;
   session_id?: string | null;
@@ -82,7 +82,7 @@ interface StoredInvoiceToken {
   revoked_at?: string | null;
 }
 
-interface LocalPersistenceState {
+export interface LocalPersistenceState {
   sessions: Record<string, StoredBillingSession>; // keyed by tokenHash
   events: Array<{
     id: string;
@@ -93,6 +93,7 @@ interface LocalPersistenceState {
   }>;
   verifications: Record<string, PaymentVerificationRecord>; // keyed by session_id
   invoiceTokens: Record<string, StoredInvoiceToken>; // keyed by token_hash
+  activeDisplayByStore?: Record<string, string | null>; // store_slug -> active session tokenHash
 }
 
 export class SessionApiError extends Error {
@@ -106,7 +107,7 @@ export class SessionApiError extends Error {
 }
 
 // Shared global singleton for SSE & local persistent fallback across Next.js route workers
-const globalForBenzwell = globalThis as unknown as {
+export const globalForBenzwell = globalThis as unknown as {
   __benzwellEmitter?: EventEmitter;
   __benzwellLocalState?: LocalPersistenceState;
 };
@@ -119,7 +120,7 @@ if (!globalForBenzwell.__benzwellEmitter) {
 const RUNTIME_DIR = path.join(process.cwd(), '.benzwell-runtime');
 const RUNTIME_FILE = path.join(RUNTIME_DIR, 'sessions-db.json');
 
-function loadLocalState(): LocalPersistenceState {
+export function loadLocalState(): LocalPersistenceState {
   if (globalForBenzwell.__benzwellLocalState) {
     return globalForBenzwell.__benzwellLocalState;
   }
@@ -129,6 +130,7 @@ function loadLocalState(): LocalPersistenceState {
     events: [],
     verifications: {},
     invoiceTokens: {},
+    activeDisplayByStore: {},
   };
 
   try {
@@ -140,6 +142,7 @@ function loadLocalState(): LocalPersistenceState {
         events: parsed.events || [],
         verifications: parsed.verifications || {},
         invoiceTokens: parsed.invoiceTokens || {},
+        activeDisplayByStore: parsed.activeDisplayByStore || {},
       };
     }
   } catch {
@@ -150,7 +153,7 @@ function loadLocalState(): LocalPersistenceState {
   return initial;
 }
 
-function saveLocalState(state: LocalPersistenceState): void {
+export function saveLocalState(state: LocalPersistenceState): void {
   globalForBenzwell.__benzwellLocalState = state;
   try {
     if (!fs.existsSync(RUNTIME_DIR)) {
@@ -307,7 +310,7 @@ async function getRawSessionByToken(rawToken: string): Promise<StoredBillingSess
   return session;
 }
 
-async function persistSessionInsert(session: StoredBillingSession): Promise<StoredBillingSession> {
+export async function persistSessionInsert(session: StoredBillingSession): Promise<StoredBillingSession> {
   const admin = getSupabaseAdmin();
 
   if (admin) {
@@ -383,7 +386,7 @@ async function persistSessionInsert(session: StoredBillingSession): Promise<Stor
   }
 }
 
-async function persistSessionPatch(
+export async function persistSessionPatch(
   current: StoredBillingSession,
   patch: Partial<StoredBillingSession>
 ): Promise<StoredBillingSession> {
@@ -454,7 +457,7 @@ async function persistSessionPatch(
   return updated;
 }
 
-async function appendSessionEvent(
+export async function appendSessionEvent(
   sessionId: string,
   eventType: BillingSessionEventType,
   payload: Record<string, unknown> = {}

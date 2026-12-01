@@ -42,7 +42,7 @@ const KEYS = {
 };
 
 // Initial Seed Data matching prompt specifications
-const DEFAULT_STORE: Store = {
+export const DEFAULT_STORE: Store = {
   id: '00000000-0000-0000-0000-000000000001',
   name: 'BENZWELL SUPERMARKET',
   trade_name: 'BENZWELL RETAIL PVT LTD',
@@ -64,7 +64,7 @@ const DEFAULT_STORE: Store = {
   updated_at: new Date().toISOString(),
 };
 
-const DEFAULT_SETTINGS: StoreSettings = {
+export const DEFAULT_SETTINGS: StoreSettings = {
   id: '00000000-0000-0000-0000-000000000002',
   store_id: DEFAULT_STORE.id,
   business_name: 'BENZWELL SUPERMARKET',
@@ -101,7 +101,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   updated_at: new Date().toISOString(),
 };
 
-const DEFAULT_PROFILE: Profile = {
+export const DEFAULT_PROFILE: Profile = {
   id: 'user-owner-001',
   full_name: 'Store Owner (Admin)',
   email: 'owner@benzwell.com',
@@ -121,7 +121,7 @@ const DEFAULT_CATEGORIES: ProductCategory[] = [
 
 // MANDATORY TEST 1 PRODUCT:
 // Barcode: 8901234567890, Price: ₹40, Stock: 100
-const DEFAULT_PRODUCTS: Product[] = [
+export const DEFAULT_PRODUCTS: Product[] = [
   {
     id: 'prod-001',
     store_id: DEFAULT_STORE.id,
@@ -234,7 +234,7 @@ const DEFAULT_PRODUCTS: Product[] = [
   },
 ];
 
-const DEFAULT_CUSTOMERS: Customer[] = [
+export const DEFAULT_CUSTOMERS: Customer[] = [
   {
     id: 'cust-walkin',
     store_id: DEFAULT_STORE.id,

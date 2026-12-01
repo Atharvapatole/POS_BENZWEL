@@ -345,20 +345,27 @@ export type BillingSessionStatus =
   | 'EXPIRED';
 
 export type BillingSessionEventType =
+  | 'BILL_STARTED'
   | 'CUSTOMER_CONNECTED'
   | 'CUSTOMER_DISCONNECTED'
   | 'CART_UPDATED'
   | 'PRODUCT_ADDED'
   | 'PRODUCT_REMOVED'
   | 'QUANTITY_UPDATED'
+  | 'QUANTITY_CHANGED'
   | 'TOTAL_UPDATED'
   | 'CHECKOUT_REQUESTED'
+  | 'CHECKOUT_STARTED'
   | 'CHECKOUT_APPROVED'
   | 'CHECKOUT_REJECTED'
   | 'PAYMENT_QR_GENERATED'
+  | 'PAYMENT_QR_UPDATED'
   | 'PAYMENT_QR_INVALIDATED'
+  | 'PAYMENT_CANCELLED'
   | 'PAYMENT_CONFIRMED'
   | 'INVOICE_READY'
+  | 'BILL_COMPLETED'
+  | 'DISPLAY_RESET'
   | 'BILL_CANCELLED'
   | 'SESSION_EXPIRED';
 
@@ -413,6 +420,7 @@ export interface PaymentVerificationRecord {
 export interface PublicBillingSessionView {
   session_code: string;
   status: BillingSessionStatus;
+  is_frozen?: boolean;
   customer_device_connected: boolean;
   customer_name: string;
   shop: SanitizedShopInfo;
@@ -438,8 +446,19 @@ export interface PublicBillingSessionView {
   utr_reference?: string;
   invoice_download_token?: string;
   invoice_token_expires_at?: string;
+  finalized_invoice?: Invoice;
+  auto_reset_seconds?: number;
   updated_at: string;
   expires_at: string;
+}
+
+export interface PermanentDisplayState {
+  store_slug: string;
+  mode: 'WAITING' | 'BILLING' | 'PAYMENT_PENDING' | 'PAID_SUCCESS' | 'CANCELLED';
+  shop: SanitizedShopInfo;
+  session: PublicBillingSessionView | null;
+  auto_reset_seconds: number;
+  updated_at: string;
 }
 
 export interface PublicInvoiceDownloadView {

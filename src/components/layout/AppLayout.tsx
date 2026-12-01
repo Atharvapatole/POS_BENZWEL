@@ -33,7 +33,7 @@ import {
   Store as StoreIcon,
   X
 } from 'lucide-react';
-import { benzwellStore } from '@/lib/storage/benzwell-store';
+import { benzwellStore, DEFAULT_PROFILE, DEFAULT_STORE } from '@/lib/storage/benzwell-store';
 import { UserRole } from '@/types';
 
 interface NavItem {
@@ -66,9 +66,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [currentTime, setCurrentTime] = useState('');
-  const [currentProfile, setCurrentProfile] = useState(benzwellStore.getProfile());
+  const [currentProfile, setCurrentProfile] = useState(DEFAULT_PROFILE);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const store = benzwellStore.getStore();
+  const [store, setStore] = useState(DEFAULT_STORE);
 
   useEffect(() => {
     // Clock in Asia/Kolkata
@@ -94,7 +94,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Subscribe to store changes (role changes)
+    // Hydrate profile & store from localStorage on client mount & subscribe to changes
+    setCurrentProfile(benzwellStore.getProfile());
+    setStore(benzwellStore.getStore());
     const unsubscribe = benzwellStore.subscribe(() => {
       setCurrentProfile(benzwellStore.getProfile());
     });

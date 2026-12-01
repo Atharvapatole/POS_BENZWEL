@@ -11,7 +11,6 @@ import AppLayout from '@/components/layout/AppLayout';
 import BarcodeCameraScanner from '@/components/scanner/BarcodeCameraScanner';
 import PaymentModal from '@/components/billing/PaymentModal';
 import ThermalReceiptModal from '@/components/billing/ThermalReceiptModal';
-import ConnectCustomerModal from '@/components/billing/ConnectCustomerModal';
 import CustomerSessionPanel from '@/components/billing/CustomerSessionPanel';
 import MarkAsPaidDialog from '@/components/billing/MarkAsPaidDialog';
 import { 
@@ -21,22 +20,25 @@ import {
   Minus, 
   User, 
   Search, 
-  ArrowRight, 
   Percent, 
   RotateCcw, 
   PackageSearch,
   Check,
   MonitorSmartphone,
-  Wifi,
-  WifiOff,
-  CheckCircle2,
-  XCircle,
+  QrCode,
+  ShieldCheck,
+  Lock,
+  ExternalLink,
   BellRing
 } from 'lucide-react';
-import { benzwellStore } from '@/lib/storage/benzwell-store';
+import {
+  benzwellStore,
+  DEFAULT_CUSTOMERS,
+  DEFAULT_PRODUCTS,
+  DEFAULT_SETTINGS,
+} from '@/lib/storage/benzwell-store';
 import { formatCurrency, calculateItemTax } from '@/lib/utils/format';
-import { soundManager } from '@/lib/utils/sound';
-import { useSessionRealtime } from '@/lib/realtime/useSessionRealtime';
+import { useDisplayRealtime } from '@/lib/realtime/useDisplayRealtime';
 import { 
   Product, 
   CartItem, 
@@ -44,19 +46,18 @@ import {
   Invoice, 
   Payment, 
   PaymentMethod, 
-  PublicBillingSessionView,
-  BillingSessionEventType
+  PermanentDisplayState
 } from '@/types';
 
 export default function BillingPage() {
-  const [storeSettings, setStoreSettings] = useState(benzwellStore.getSettings());
-  const [allProducts, setAllProducts] = useState(benzwellStore.getProducts());
-  const [allCustomers, setAllCustomers] = useState(benzwellStore.getCustomers());
+  const [storeSettings, setStoreSettings] = useState(DEFAULT_SETTINGS);
+  const [allProducts, setAllProducts] = useState(DEFAULT_PRODUCTS);
+  const [allCustomers, setAllCustomers] = useState(DEFAULT_CUSTOMERS);
   
   // Active Customer
   const [selectedCustomer, setSelectedCustomer] = useState<Customer>(() => {
-    const walkin = benzwellStore.getCustomers().find((c) => c.phone === '9999999999');
-    return walkin || benzwellStore.getCustomers()[0];
+    const walkin = DEFAULT_CUSTOMERS.find((c) => c.phone === '9999999999');
+    return walkin || DEFAULT_CUSTOMERS[0];
   });
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [showCustomerSearch, setShowCustomerSearch] = useState(false);
@@ -79,16 +80,20 @@ export default function BillingPage() {
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [invoiceDownloadToken, setInvoiceDownloadToken] = useState<string | null>(null);
 
-  // Dual-Screen Live Customer Session State
-  const [liveSessionToken, setLiveSessionToken] = useState<string | null>(null);
-  const [liveSession, setLiveSession] = useState<PublicBillingSessionView | null>(null);
-  const [showConnectCustomerModal, setShowConnectCustomerModal] = useState(false);
+  // Permanent Counter Customer Display State
+  const [displayState, setDisplayState] = useState<PermanentDisplayState | null>(null);
   const [showMarkPaidDialog, setShowMarkPaidDialog] = useState(false);
   const [sessionToast, setSessionToast] = useState<{ type: 'info' | 'warning' | 'success'; message: string } | null>(null);
   const isFinalizingRef = useRef(false);
 
-  // Sync state with local store changes
+  const [mounted, setMounted] = useState(false);
+
+  // Sync state with local store on client mount & subsequent changes (avoids SSR hydration mismatch)
   useEffect(() => {
+    setMounted(true);
+    setStoreSettings(benzwellStore.getSettings());
+    setAllProducts(benzwellStore.getProducts());
+    setAllCustomers(benzwellStore.getCustomers());
     const unsub = benzwellStore.subscribe(() => {
       setStoreSettings(benzwellStore.getSettings());
       setAllProducts(benzwellStore.getProducts());
@@ -104,7 +109,7 @@ export default function BillingPage() {
     }, 5000);
   }, []);
 
-  // Build shop snapshot helper for session APIs
+  // Build shop snapshot helper for display APIs
   const buildShopSnapshot = useCallback(() => ({
     business_name: storeSettings.business_name,
     trade_name: storeSettings.trade_name,
@@ -119,125 +124,17 @@ export default function BillingPage() {
     footer_note: storeSettings.footer_note,
   }), [storeSettings]);
 
-  // Create a brand new billing session on the server
-  const createNewBillingSession = useCallback(async (initialItems: CartItem[] = []) => {
-    try {
-      const settings = benzwellStore.getSettings();
-      const profile = benzwellStore.getProfile();
-      const invNumber = `${settings.invoice_prefix}${settings.next_invoice_number}`;
-
-      const res = await fetch('/api/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          store_id: null,
-          invoice_number: invNumber,
-          customer_name: selectedCustomer?.name || 'Walk-in Customer',
-          customer_phone: selectedCustomer?.phone || '',
-          shop: {
-            business_name: settings.business_name,
-            trade_name: settings.trade_name,
-            address: settings.address,
-            city: settings.city,
-            state: settings.state,
-            state_code: settings.state_code,
-            phone: settings.phone,
-            email: settings.email,
-            gstin: settings.gstin,
-            terms_and_conditions: settings.terms_and_conditions,
-            footer_note: settings.footer_note,
-          },
-          upi_vpa: settings.upi_vpa,
-          upi_merchant_name: settings.upi_merchant_name,
-          upi_instructions: settings.upi_instructions,
-          created_by: profile.full_name,
-          items: initialItems.map((it) => ({
-            product_id: it.product.id,
-            product_name: it.product.name,
-            barcode: it.product.barcode,
-            sku: it.product.sku,
-            hsn_code: it.product.hsn_code,
-            image_url: it.product.image_url,
-            unit: it.product.unit,
-            quantity: it.quantity,
-            unit_price: it.unit_price,
-            mrp: it.product.mrp,
-            discount_amount: it.discount_amount,
-            gst_rate: it.gst_rate,
-          })),
-        }),
-      });
-
-      const json = await res.json();
-      if (res.ok && json.sessionToken) {
-        setLiveSessionToken(json.sessionToken);
-        setLiveSession(json.session);
-        localStorage.setItem('BENZWELL_ACTIVE_CASHIER_SESSION', json.sessionToken);
-      }
-    } catch (err) {
-      console.error('Failed to create billing session:', err);
-    }
-  }, [selectedCustomer]);
-
-  // Initialize or restore active billing session on mount
-  useEffect(() => {
-    let active = true;
-    const savedToken = localStorage.getItem('BENZWELL_ACTIVE_CASHIER_SESSION');
-
-    async function initSession() {
-      if (savedToken) {
-        try {
-          const res = await fetch(`/api/sessions/${encodeURIComponent(savedToken)}`, {
-            cache: 'no-store',
-          });
-          if (res.ok) {
-            const json = await res.json();
-            const status = json.session?.status;
-            if (
-              active &&
-              json.session &&
-              !['PAID', 'INVOICE_READY', 'COMPLETED', 'CANCELLED', 'EXPIRED'].includes(status)
-            ) {
-              setLiveSessionToken(savedToken);
-              setLiveSession(json.session);
-              return;
-            }
-          }
-        } catch {
-          // Fall through to create new session
-        }
-      }
-      if (active) {
-        await createNewBillingSession([]);
-      }
-    }
-
-    initSession();
-    return () => {
-      active = false;
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const handleDisplayRealtime = useCallback((nextDisplay: PermanentDisplayState) => {
+    setDisplayState(nextDisplay);
   }, []);
 
-  // Subscribe to real-time updates from Customer Screen (connect, checkout request, etc.)
-  const handleLiveSessionEvent = useCallback(
-    (updated: PublicBillingSessionView, eventType?: BillingSessionEventType | 'INITIAL_STATE') => {
-      setLiveSession(updated);
-      if (eventType === 'CUSTOMER_CONNECTED') {
-        showNotice('success', 'Customer screen connected!');
-      } else if (eventType === 'CHECKOUT_REQUESTED') {
-        soundManager.playScanSuccess();
-        showNotice('warning', 'Customer requested checkout! Review cart and click Approve.');
-      }
-    },
-    [showNotice]
-  );
-
-  useSessionRealtime({
-    sessionToken: liveSessionToken,
-    enabled: Boolean(liveSessionToken),
-    onUpdate: handleLiveSessionEvent,
+  useDisplayRealtime({
+    storeSlug: 'benzwell-main',
+    enabled: true,
+    onUpdate: handleDisplayRealtime,
   });
+
+  const isBillFrozen = displayState?.mode === 'PAYMENT_PENDING';
 
   // Keyboard shortcut listener
   useEffect(() => {
@@ -251,21 +148,22 @@ export default function BillingPage() {
         if (barcodeInput) barcodeInput.focus();
       } else if (e.key === 'F3') {
         e.preventDefault();
-        setShowProductSearch(true);
+        if (!isBillFrozen) setShowProductSearch(true);
       } else if (e.key === 'F4') {
         e.preventDefault();
-        if (cartItems.length > 0) {
-          handleOpenCashierCheckout();
+        if (cartItems.length > 0 && !isBillFrozen) {
+          handleProceedToCheckout();
+        } else if (isBillFrozen) {
+          setShowMarkPaidDialog(true);
         }
       } else if (e.key === 'F6') {
         e.preventDefault();
-        setShowCustomerSearch(true);
+        if (!isBillFrozen) setShowCustomerSearch(true);
       } else if (e.key === 'Escape') {
         setShowPaymentModal(false);
         setShowProductSearch(false);
         setShowCustomerSearch(false);
         setShowAddCustomerModal(false);
-        setShowConnectCustomerModal(false);
         setShowMarkPaidDialog(false);
       }
     };
@@ -295,26 +193,32 @@ export default function BillingPage() {
 
   // Add product to cart (TEST 2 & TEST 3: Duplicate scanning adds to quantity)
   const handleProductScanned = useCallback((product: Product, quantityToAdd: number = 1) => {
+    if (isBillFrozen) {
+      showNotice('warning', 'Bill is frozen for UPI payment! Cancel pending payment to edit items.');
+      return;
+    }
     setCartItems((prevItems) => {
       const existingIdx = prevItems.findIndex((item) => item.product.id === product.id);
 
       if (existingIdx !== -1) {
-        // Product already exists: increment quantity
         const updated = [...prevItems];
         const currentItem = updated[existingIdx];
         const newQty = currentItem.quantity + quantityToAdd;
         updated[existingIdx] = computeCartItem(product, newQty, currentItem.discount_amount);
         return updated;
       } else {
-        // New item in cart
         const newItem = computeCartItem(product, quantityToAdd, 0);
         return [newItem, ...prevItems];
       }
     });
-  }, []);
+  }, [isBillFrozen, showNotice]);
 
   // Update item quantity
   const handleUpdateQuantity = (productId: string, newQty: number) => {
+    if (isBillFrozen) {
+      showNotice('warning', 'Cancel pending payment before modifying quantities.');
+      return;
+    }
     if (newQty <= 0) {
       handleRemoveItem(productId);
       return;
@@ -328,20 +232,29 @@ export default function BillingPage() {
 
   // Remove item
   const handleRemoveItem = (productId: string) => {
+    if (isBillFrozen) {
+      showNotice('warning', 'Cancel pending payment before removing items.');
+      return;
+    }
     setCartItems((prev) => prev.filter((item) => item.product.id !== productId));
   };
 
   // Clear cart with confirmation
   const handleClearCart = () => {
-    if (cartItems.length === 0) return;
+    if (cartItems.length === 0 || isBillFrozen) return;
     if (confirm('Are you sure you want to clear the active shopping cart?')) {
       setCartItems([]);
       setBillDiscountPercent(0);
     }
   };
 
-  // Reset / New Bill (F1)
-  const handleNewBill = () => {
+  // Next invoice number (wait until client mount so SSR matches initial render)
+  const upcomingInvoiceNumber = mounted
+    ? `${storeSettings.invoice_prefix}${storeSettings.next_invoice_number}`
+    : `${storeSettings.invoice_prefix}1001`;
+
+  // Reset / New Bill (F1) -> Resets permanent customer display to WELCOME!
+  const handleNewBill = async () => {
     setCartItems([]);
     setBillDiscountPercent(0);
     setNotes('');
@@ -353,27 +266,41 @@ export default function BillingPage() {
     isFinalizingRef.current = false;
     const walkin = allCustomers.find((c) => c.phone === '9999999999') || allCustomers[0];
     if (walkin) setSelectedCustomer(walkin);
-    createNewBillingSession([]);
+
+    try {
+      const res = await fetch('/api/display/new-bill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          store_slug: 'benzwell-main',
+          reason: 'cashier_new_bill',
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.display) setDisplayState(json.display);
+      }
+    } catch {
+      // Offline mode - local reset still works
+    }
   };
 
-  // Next invoice number
-  const upcomingInvoiceNumber = `${storeSettings.invoice_prefix}${storeSettings.next_invoice_number}`;
-
-  // Sync cart, discounts, customer, and shop info to Live Customer Screen in real time
+  // Sync cart, discounts, customer, and shop info to Permanent Customer Display in real time
   useEffect(() => {
-    if (!liveSessionToken) return;
     if (
-      liveSession &&
-      ['PAID', 'INVOICE_READY', 'COMPLETED', 'CANCELLED', 'EXPIRED'].includes(liveSession.status)
+      displayState?.mode === 'PAYMENT_PENDING' ||
+      displayState?.mode === 'PAID_SUCCESS'
     ) {
       return;
     }
 
     const timer = setTimeout(() => {
-      fetch(`/api/sessions/${encodeURIComponent(liveSessionToken)}/cart`, {
-        method: 'PATCH',
+      const profile = benzwellStore.getProfile();
+      fetch('/api/display/sync-cart', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          store_slug: 'benzwell-main',
           items: cartItems.map((it) => ({
             product_id: it.product.id,
             product_name: it.product.name,
@@ -395,13 +322,15 @@ export default function BillingPage() {
           invoice_number: upcomingInvoiceNumber,
           upi_vpa: storeSettings.upi_vpa,
           upi_merchant_name: storeSettings.upi_merchant_name,
+          upi_instructions: storeSettings.upi_instructions,
+          created_by: profile.full_name,
           shop: buildShopSnapshot(),
         }),
       })
         .then(async (res) => {
           if (res.ok) {
             const json = await res.json();
-            if (json.session) setLiveSession(json.session);
+            if (json.display) setDisplayState(json.display);
           }
         })
         .catch(() => {
@@ -411,13 +340,13 @@ export default function BillingPage() {
 
     return () => clearTimeout(timer);
   }, [
-    liveSessionToken,
     cartItems,
     billDiscountPercent,
     selectedCustomer,
     upcomingInvoiceNumber,
     storeSettings,
     buildShopSnapshot,
+    displayState?.mode,
   ]);
 
   // Add new customer
@@ -514,84 +443,120 @@ export default function BillingPage() {
     return newInvoice;
   };
 
-  // Cashier Controls for Live Customer Session
-  const handleDisconnectCustomer = async () => {
-    if (!liveSessionToken) return;
-    const res = await fetch(`/api/sessions/${encodeURIComponent(liveSessionToken)}/disconnect`, {
-      method: 'POST',
-    });
-    if (res.ok) {
+  // Cashier clicks PROCEED TO CHECKOUT -> Freezes bill & displays SCAN & PAY UPI QR on /customer-screen
+  const handleProceedToCheckout = async () => {
+    if (cartItems.length === 0) return;
+    const profile = benzwellStore.getProfile();
+    try {
+      const res = await fetch('/api/display/proceed-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          store_slug: 'benzwell-main',
+          invoice_number: upcomingInvoiceNumber,
+          customer_name: selectedCustomer?.name || 'Walk-in Customer',
+          customer_phone: selectedCustomer?.phone || '',
+          shop: buildShopSnapshot(),
+          upi_vpa: storeSettings.upi_vpa,
+          upi_merchant_name: storeSettings.upi_merchant_name,
+          upi_instructions: storeSettings.upi_instructions,
+          created_by: profile.full_name,
+          items: cartItems.map((it) => ({
+            product_id: it.product.id,
+            product_name: it.product.name,
+            barcode: it.product.barcode,
+            sku: it.product.sku,
+            hsn_code: it.product.hsn_code,
+            image_url: it.product.image_url,
+            unit: it.product.unit,
+            quantity: it.quantity,
+            unit_price: it.unit_price,
+            mrp: it.product.mrp,
+            discount_amount: it.discount_amount,
+            gst_rate: it.gst_rate,
+          })),
+          discount_percent: billDiscountPercent,
+          additional_charges: 0,
+        }),
+      });
       const json = await res.json();
-      setLiveSession(json.session);
-      showNotice('info', 'Customer screen disconnected.');
+      if (res.ok && json.display) {
+        setDisplayState(json.display);
+        showNotice('success', 'Customer display switched to SCAN & PAY with Dynamic UPI QR!');
+      } else {
+        showNotice('warning', json.error || 'Could not start checkout.');
+      }
+    } catch {
+      showNotice('warning', 'Network error pushing checkout to customer display. Opening local payment modal.');
+      setShowPaymentModal(true);
     }
   };
 
-  const handleApproveCheckout = async () => {
-    if (!liveSessionToken || cartItems.length === 0) return;
-    const res = await fetch(`/api/sessions/${encodeURIComponent(liveSessionToken)}/checkout-decision`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'approve',
-        upi_vpa: storeSettings.upi_vpa,
-        upi_merchant_name: storeSettings.upi_merchant_name,
-        invoice_number: upcomingInvoiceNumber,
-      }),
-    });
-    const json = await res.json();
-    if (res.ok && json.session) {
-      setLiveSession(json.session);
-      showNotice('success', 'Checkout approved! Dynamic UPI QR pushed to Customer Screen.');
-    } else {
-      showNotice('warning', json.error || 'Could not approve checkout.');
+  // Cancel pending UPI payment so cashier can edit the bill and generate a fresh QR
+  const handleCancelPendingPayment = async () => {
+    try {
+      const res = await fetch('/api/display/cancel-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ store_slug: 'benzwell-main' }),
+      });
+      const json = await res.json();
+      if (res.ok && json.display) {
+        setDisplayState(json.display);
+        showNotice('info', 'Pending payment cancelled. You can now modify items and regenerate QR.');
+      }
+    } catch {
+      showNotice('warning', 'Could not cancel pending payment.');
     }
   };
 
-  const handleRejectCheckout = async () => {
-    if (!liveSessionToken) return;
-    const res = await fetch(`/api/sessions/${encodeURIComponent(liveSessionToken)}/checkout-decision`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'reject' }),
-    });
-    const json = await res.json();
-    if (res.ok && json.session) {
-      setLiveSession(json.session);
-      showNotice('info', 'Checkout request returned for editing.');
-    }
-  };
-
-  // Triggered when Cashier confirms "Have you received and verified the payment?" -> Confirm Payment
-  const handleMarkSessionPaid = async ({
+  // Triggered when Cashier confirms "Have you received and verified the payment?" -> YES, PAYMENT RECEIVED
+  const handleConfirmPaymentDone = async ({
     payment_method,
     utr_reference,
   }: {
     payment_method: PaymentMethod;
     utr_reference?: string;
   }) => {
-    if (!liveSessionToken) {
-      throw new Error('No active billing session.');
-    }
     const currentProfile = benzwellStore.getProfile();
-    const res = await fetch(`/api/sessions/${encodeURIComponent(liveSessionToken)}/mark-paid`, {
+    const res = await fetch('/api/display/payment-done', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        store_slug: 'benzwell-main',
         confirmed: true,
         payment_method,
         utr_reference,
         verified_by: `${currentProfile.full_name} (${currentProfile.role})`,
         verifier_role: currentProfile.role,
         invoice_number: upcomingInvoiceNumber,
+        customer_name: selectedCustomer?.name || 'Walk-in Customer',
+        customer_phone: selectedCustomer?.phone || '',
+        shop: buildShopSnapshot(),
+        items: cartItems.map((it) => ({
+          product_id: it.product.id,
+          product_name: it.product.name,
+          barcode: it.product.barcode,
+          sku: it.product.sku,
+          hsn_code: it.product.hsn_code,
+          image_url: it.product.image_url,
+          unit: it.product.unit,
+          quantity: it.quantity,
+          unit_price: it.unit_price,
+          mrp: it.product.mrp,
+          discount_amount: it.discount_amount,
+          gst_rate: it.gst_rate,
+        })),
+        discount_percent: billDiscountPercent,
       }),
     });
+
     const json = await res.json();
     if (!res.ok) {
       throw new Error(json.error || 'Payment confirmation failed.');
     }
 
-    setLiveSession(json.session);
+    setDisplayState(json.display);
     setInvoiceDownloadToken(json.invoiceDownloadToken || null);
 
     const paymentRec: Payment = {
@@ -614,105 +579,74 @@ export default function BillingPage() {
     setShowMarkPaidDialog(false);
     setShowPaymentModal(false);
     setShowReceiptModal(true);
-    showNotice('success', 'Payment verified! Invoice QR sent to Customer Screen.');
+    showNotice('success', 'PAYMENT DONE! Customer display updated with final invoice & download QR.');
   };
 
-  const handleCancelSessionBill = async () => {
-    if (!liveSessionToken) return;
-    if (!confirm('Cancel this bill and notify the connected customer screen?')) return;
-    const res = await fetch(`/api/sessions/${encodeURIComponent(liveSessionToken)}/cancel`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: 'Cancelled by cashier' }),
-    });
-    if (res.ok) {
-      const json = await res.json();
-      setLiveSession(json.session);
-      showNotice('warning', 'Bill cancelled. Starting a fresh session.');
-      handleNewBill();
-    }
-  };
-
-  const handleRegenerateInvoiceQr = async () => {
-    if (!liveSessionToken) return;
-    const currentProfile = benzwellStore.getProfile();
-    const res = await fetch(
-      `/api/sessions/${encodeURIComponent(liveSessionToken)}/regenerate-invoice-token`,
-      {
+  const handleCancelBill = async () => {
+    if (!confirm('Cancel this bill and notify the customer display?')) return;
+    try {
+      const res = await fetch('/api/display/cancel-bill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: currentProfile.role }),
+        body: JSON.stringify({ store_slug: 'benzwell-main', reason: 'Cancelled by cashier' }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setDisplayState(json.display);
       }
-    );
-    const json = await res.json();
-    if (res.ok) {
-      setLiveSession(json.session);
-      setInvoiceDownloadToken(json.invoiceDownloadToken);
-      showNotice('success', 'New secure Invoice Download QR generated.');
+    } catch {
+      // ignore
     }
+    setCartItems([]);
+    setBillDiscountPercent(0);
+    setNotes('');
+    showNotice('warning', 'Bill cancelled.');
   };
 
-  const handleOpenCashierCheckout = async () => {
-    if (cartItems.length === 0) return;
-    // Also push UPI QR to customer screen if session is active & not yet paid
-    if (
-      liveSessionToken &&
-      liveSession &&
-      !['PAID', 'INVOICE_READY', 'COMPLETED', 'CANCELLED', 'EXPIRED'].includes(liveSession.status)
-    ) {
-      fetch(`/api/sessions/${encodeURIComponent(liveSessionToken)}/checkout-decision`, {
+  // Complete Payment via Cash/Card/Split PaymentModal (syncs permanent customer display!)
+  const handlePaymentCompleted = async (payments: Payment[], primaryMethod: PaymentMethod) => {
+    let dlToken: string | null = null;
+    try {
+      const currentProfile = benzwellStore.getProfile();
+      const res = await fetch('/api/display/payment-done', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'approve',
-          upi_vpa: storeSettings.upi_vpa,
-          upi_merchant_name: storeSettings.upi_merchant_name,
+          store_slug: 'benzwell-main',
+          confirmed: true,
+          payment_method: primaryMethod,
+          utr_reference: payments[0]?.utr_number,
+          verified_by: `${currentProfile.full_name} (${currentProfile.role})`,
+          verifier_role: currentProfile.role,
           invoice_number: upcomingInvoiceNumber,
+          customer_name: selectedCustomer?.name || 'Walk-in Customer',
+          customer_phone: selectedCustomer?.phone || '',
+          shop: buildShopSnapshot(),
+          items: cartItems.map((it) => ({
+            product_id: it.product.id,
+            product_name: it.product.name,
+            barcode: it.product.barcode,
+            sku: it.product.sku,
+            hsn_code: it.product.hsn_code,
+            image_url: it.product.image_url,
+            unit: it.product.unit,
+            quantity: it.quantity,
+            unit_price: it.unit_price,
+            mrp: it.product.mrp,
+            discount_amount: it.discount_amount,
+            gst_rate: it.gst_rate,
+          })),
+          discount_percent: billDiscountPercent,
         }),
-      })
-        .then(async (r) => {
-          if (r.ok) {
-            const j = await r.json();
-            if (j.session) setLiveSession(j.session);
-          }
-        })
-        .catch(() => {});
-    }
-    setShowPaymentModal(true);
-  };
-
-  // Complete Payment via PaymentModal (syncs both local store & customer screen!)
-  const handlePaymentCompleted = async (payments: Payment[], primaryMethod: PaymentMethod) => {
-    let dlToken: string | null = null;
-
-    if (
-      liveSessionToken &&
-      liveSession &&
-      !['PAID', 'INVOICE_READY', 'COMPLETED', 'CANCELLED', 'EXPIRED'].includes(liveSession.status)
-    ) {
-      try {
-        const currentProfile = benzwellStore.getProfile();
-        const res = await fetch(`/api/sessions/${encodeURIComponent(liveSessionToken)}/mark-paid`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            confirmed: true,
-            payment_method: primaryMethod,
-            utr_reference: payments[0]?.utr_number,
-            verified_by: `${currentProfile.full_name} (${currentProfile.role})`,
-            verifier_role: currentProfile.role,
-            invoice_number: upcomingInvoiceNumber,
-          }),
-        });
-        if (res.ok) {
-          const json = await res.json();
-          setLiveSession(json.session);
-          dlToken = json.invoiceDownloadToken || null;
-          setInvoiceDownloadToken(dlToken);
-        }
-      } catch {
-        // Offline fallback
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setDisplayState(json.display);
+        dlToken = json.invoiceDownloadToken || null;
+        setInvoiceDownloadToken(dlToken);
       }
+    } catch {
+      // Offline fallback
     }
 
     finalizeLocalInvoice(payments, primaryMethod, upcomingInvoiceNumber);
@@ -732,39 +666,25 @@ export default function BillingPage() {
             <span className="text-xs text-slate-500 hidden sm:inline">
               Store: <strong className="text-slate-800">{storeSettings.business_name}</strong>
             </span>
-            {liveSession && (
-              <span
-                className={`inline-flex items-center space-x-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                  liveSession.customer_device_connected
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-500 border border-slate-200'
-                }`}
-              >
-                {liveSession.customer_device_connected ? <Wifi size={11} /> : <WifiOff size={11} />}
-                <span className="hidden md:inline">
-                  {liveSession.customer_device_connected ? 'Customer Connected' : 'Customer Disconnected'}
-                </span>
-              </span>
-            )}
           </div>
 
           <div className="flex items-center space-x-2">
-            <button
-              onClick={() => setShowConnectCustomerModal(true)}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg border flex items-center space-x-1.5 transition-all ${
-                liveSession?.customer_device_connected
-                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300'
-                  : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-300'
-              }`}
-              title="Pair Customer Mobile/Tablet Live Screen via QR"
+            <a
+              href="/customer-screen"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 text-xs font-bold rounded-lg border bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300 flex items-center space-x-1.5 transition-all"
+              title="Open Permanent Counter Customer Display"
             >
               <MonitorSmartphone size={14} />
-              <span>CONNECT CUSTOMER SCREEN</span>
-            </button>
+              <span>Customer Display</span>
+              <ExternalLink size={12} />
+            </a>
 
             <button
-              onClick={() => setShowProductSearch(true)}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-200 flex items-center space-x-1.5 transition-colors"
+              onClick={() => !isBillFrozen && setShowProductSearch(true)}
+              disabled={isBillFrozen}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs font-semibold rounded-lg border border-slate-200 flex items-center space-x-1.5 transition-colors"
               title="Search product catalog (F3)"
             >
               <PackageSearch size={14} className="text-blue-600" />
@@ -774,19 +694,19 @@ export default function BillingPage() {
             <button
               onClick={handleNewBill}
               className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm flex items-center space-x-1.5 transition-all"
-              title="Start a new billing session (F1)"
+              title="Complete previous bill & reset customer display for next customer (F1)"
             >
               <RotateCcw size={13} />
-              <span>New Bill (F1)</span>
+              <span>NEW BILL (F1)</span>
             </button>
           </div>
         </div>
 
-        {/* REAL-TIME CHECKOUT / SESSION NOTIFICATION BANNER */}
-        {(sessionToast || liveSession?.status === 'CHECKOUT_REQUESTED') && (
+        {/* REAL-TIME CHECKOUT / FROZEN PAYMENT BANNER */}
+        {(sessionToast || isBillFrozen) && (
           <div
             className={`px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs font-semibold shrink-0 ${
-              liveSession?.status === 'CHECKOUT_REQUESTED'
+              isBillFrozen
                 ? 'bg-amber-50 border-amber-300 text-amber-950'
                 : sessionToast?.type === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -796,29 +716,32 @@ export default function BillingPage() {
             }`}
           >
             <div className="flex items-center space-x-2">
-              <BellRing size={15} className="shrink-0 animate-bounce" />
+              {isBillFrozen ? (
+                <Lock size={15} className="shrink-0 text-amber-700" />
+              ) : (
+                <BellRing size={15} className="shrink-0" />
+              )}
               <span>
-                {liveSession?.status === 'CHECKOUT_REQUESTED'
-                  ? `Customer requested checkout for ${formatCurrency(grandTotal)}! Review cart and approve.`
+                {isBillFrozen
+                  ? `PAYMENT PENDING — Amount: ${formatCurrency(grandTotal)}. Bill is frozen while customer scans UPI QR.`
                   : sessionToast?.message}
               </span>
             </div>
 
-            {liveSession?.status === 'CHECKOUT_REQUESTED' && (
+            {isBillFrozen && (
               <div className="flex items-center space-x-2">
                 <button
-                  onClick={handleApproveCheckout}
-                  className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold flex items-center space-x-1"
+                  onClick={() => setShowMarkPaidDialog(true)}
+                  className="px-3.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-extrabold flex items-center space-x-1 shadow-sm"
                 >
-                  <CheckCircle2 size={13} />
-                  <span>Approve Checkout</span>
+                  <ShieldCheck size={13} />
+                  <span>PAYMENT DONE</span>
                 </button>
                 <button
-                  onClick={handleRejectCheckout}
-                  className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold flex items-center space-x-1"
+                  onClick={handleCancelPendingPayment}
+                  className="px-3 py-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg font-bold"
                 >
-                  <XCircle size={13} />
-                  <span>Reject</span>
+                  Cancel &amp; Edit Bill
                 </button>
               </div>
             )}
@@ -926,9 +849,10 @@ export default function BillingPage() {
                             <input
                               type="number"
                               min="1"
+                              disabled={isBillFrozen}
                               value={item.quantity}
                               onChange={(e) => handleUpdateQuantity(item.id, parseInt(e.target.value) || 1)}
-                              className="w-10 text-center font-bold text-xs bg-transparent focus:outline-none"
+                              className="w-10 text-center font-bold text-xs bg-transparent focus:outline-none disabled:opacity-60"
                             />
                             <button
                               onClick={() => handleUpdateQuantity(item.id, item.quantity + 1)}
@@ -968,7 +892,8 @@ export default function BillingPage() {
                 </span>
                 <button
                   onClick={handleClearCart}
-                  className="text-rose-600 hover:text-rose-700 font-semibold text-xs flex items-center space-x-1"
+                  disabled={isBillFrozen}
+                  className="text-rose-600 hover:text-rose-700 disabled:opacity-40 font-semibold text-xs flex items-center space-x-1"
                 >
                   <Trash2 size={12} />
                   <span>Clear Cart</span>
@@ -979,18 +904,17 @@ export default function BillingPage() {
 
           {/* COLUMN 3: CUSTOMER SESSION CONTROLS + BILL SUMMARY & CHECKOUT (3 cols) */}
           <div className="lg:col-span-3 flex flex-col h-full gap-2.5 min-h-0 overflow-hidden">
-            {/* Customer Live Screen Control Panel */}
+            {/* Permanent Customer Display Control Panel */}
             <div className="shrink-0">
               <CustomerSessionPanel
-                session={liveSession}
+                display={displayState}
                 hasCartItems={cartItems.length > 0}
-                onOpenConnectModal={() => setShowConnectCustomerModal(true)}
-                onDisconnect={handleDisconnectCustomer}
-                onApproveCheckout={handleApproveCheckout}
-                onRejectCheckout={handleRejectCheckout}
-                onOpenMarkPaid={() => setShowMarkPaidDialog(true)}
-                onCancelBill={handleCancelSessionBill}
-                onRegenerateInvoiceQr={handleRegenerateInvoiceQr}
+                grandTotal={grandTotal}
+                onProceedToCheckout={handleProceedToCheckout}
+                onCancelPendingPayment={handleCancelPendingPayment}
+                onOpenPaymentDone={() => setShowMarkPaidDialog(true)}
+                onCancelBill={handleCancelBill}
+                onNewBill={handleNewBill}
               />
             </div>
 
@@ -1019,10 +943,11 @@ export default function BillingPage() {
                     type="number"
                     min="0"
                     max="100"
+                    disabled={isBillFrozen}
                     value={billDiscountPercent || ''}
                     placeholder="0"
                     onChange={(e) => setBillDiscountPercent(Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
-                    className="w-16 px-2 py-1 text-right text-xs border border-slate-300 rounded font-bold focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                    className="w-16 px-2 py-1 text-right text-xs border border-slate-300 rounded font-bold focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:bg-slate-100 disabled:opacity-60"
                   />
                 </div>
                 {totalDiscount > 0 && (
@@ -1093,17 +1018,44 @@ export default function BillingPage() {
               </div>
             </div>
 
-            {/* Checkout Action Button (F4) */}
-            <div className="p-3 bg-slate-50 border-t border-slate-200 shrink-0">
-              <button
-                onClick={handleOpenCashierCheckout}
-                disabled={cartItems.length === 0}
-                className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl shadow-md shadow-blue-600/30 transition-all flex items-center justify-center space-x-2"
-                title="Proceed to payment & generate UPI QR (F4)"
-              >
-                <span>Checkout & Pay (F4)</span>
-                <ArrowRight size={16} />
-              </button>
+            {/* Checkout Action Buttons */}
+            <div className="p-3 bg-slate-50 border-t border-slate-200 shrink-0 space-y-2">
+              {isBillFrozen ? (
+                <button
+                  onClick={() => setShowMarkPaidDialog(true)}
+                  className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm rounded-xl shadow-md shadow-emerald-600/30 transition-all flex items-center justify-center space-x-2"
+                >
+                  <ShieldCheck size={17} />
+                  <span>PAYMENT DONE</span>
+                </button>
+              ) : displayState?.mode === 'PAID_SUCCESS' ? (
+                <button
+                  onClick={handleNewBill}
+                  className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all flex items-center justify-center space-x-2"
+                >
+                  <RotateCcw size={16} />
+                  <span>NEW BILL (F1)</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={handleProceedToCheckout}
+                    disabled={cartItems.length === 0}
+                    className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-extrabold text-sm rounded-xl shadow-md shadow-blue-600/30 transition-all flex items-center justify-center space-x-2"
+                    title="Freeze bill & display Dynamic UPI QR on Customer Display (F4)"
+                  >
+                    <QrCode size={16} />
+                    <span>PROCEED TO CHECKOUT</span>
+                  </button>
+                  <button
+                    onClick={() => setShowPaymentModal(true)}
+                    disabled={cartItems.length === 0}
+                    className="w-full py-2 bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-700 border border-slate-300 font-bold text-xs rounded-xl transition-all"
+                  >
+                    Cash / Card / Split Checkout
+                  </button>
+                </>
+              )}
             </div>
             </div>
           </div>
@@ -1294,25 +1246,14 @@ export default function BillingPage() {
         />
       )}
 
-      {/* CONNECT CUSTOMER SCREEN QR MODAL */}
-      {showConnectCustomerModal && (
-        <ConnectCustomerModal
-          sessionToken={liveSessionToken}
-          session={liveSession}
-          onClose={() => setShowConnectCustomerModal(false)}
-          onDisconnect={handleDisconnectCustomer}
-          onCreateNewSession={() => createNewBillingSession(cartItems)}
-        />
-      )}
-
-      {/* MARK AS PAID VERIFICATION DIALOG */}
+      {/* PAYMENT DONE VERIFICATION DIALOG */}
       {showMarkPaidDialog && (
         <MarkAsPaidDialog
           invoiceNumber={upcomingInvoiceNumber}
           totalAmount={grandTotal}
           defaultMethod="upi"
           onCancel={() => setShowMarkPaidDialog(false)}
-          onConfirm={handleMarkSessionPaid}
+          onConfirm={handleConfirmPaymentDone}
         />
       )}
 

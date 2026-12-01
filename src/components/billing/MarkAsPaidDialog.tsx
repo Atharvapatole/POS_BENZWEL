@@ -45,7 +45,7 @@ export default function MarkAsPaidDialog({
         utr_reference: utrReference.trim() || undefined,
       });
     } catch (err) {
-      setError((err as Error).message || 'Failed to mark bill as paid.');
+      setError((err as Error).message || 'Failed to confirm payment.');
       setSubmitting(false);
     }
   };
@@ -75,10 +75,9 @@ export default function MarkAsPaidDialog({
                 Have you received and verified the payment?
               </p>
               <p>
-                Confirming will finalize invoice{' '}
-                <strong className="font-mono">{invoiceNumber}</strong> for{' '}
-                <strong className="font-mono">{formatCurrency(totalAmount)}</strong>, deduct
-                stock, and send the Invoice Download QR to the customer screen.
+                Bill <strong className="font-mono">{invoiceNumber}</strong> • Amount:{' '}
+                <strong className="font-mono text-slate-900">{formatCurrency(totalAmount)}</strong>.
+                Confirming will finalize the invoice, deduct inventory, and show the Invoice Download QR on the customer display.
               </p>
             </div>
           </div>
@@ -153,9 +152,9 @@ export default function MarkAsPaidDialog({
               type="button"
               onClick={onCancel}
               disabled={submitting}
-              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-extrabold transition-colors"
             >
-              Cancel
+              CANCEL
             </button>
             <button
               type="button"
@@ -164,7 +163,7 @@ export default function MarkAsPaidDialog({
               className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-md flex items-center space-x-1.5 transition-all disabled:opacity-60"
             >
               <CheckCircle2 size={15} />
-              <span>{submitting ? 'Confirming...' : 'Confirm Payment'}</span>
+              <span>{submitting ? 'Confirming...' : 'YES, PAYMENT RECEIVED'}</span>
             </button>
           </div>
         </div>
